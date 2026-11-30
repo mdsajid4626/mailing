@@ -13,10 +13,7 @@ import {
 } from 'react-native';
 
 import { signOut } from '../lib/auth';
-import {
-  connectGmail,
-  fetchGmailMessages,
-} from '../lib/gmail';
+import { connectGmail, fetchGmailMessages } from '../lib/gmail';
 import { supabase } from '../lib/supabase';
 
 WebBrowser.maybeCompleteAuthSession();
@@ -33,28 +30,44 @@ interface GmailMessage {
 }
 
 const COLORS = {
-  background: '#F7F8FA',
-  white: '#FFFFFF',
-  navy: '#172B4D',
-  blue: '#55779B',
-  text: '#34445B',
-  muted: '#8290A3',
-  border: '#E5E9EF',
-  green: '#24845D',
-  greenBg: '#EAF5EF',
-  red: '#B94A48',
-  redBg: '#FBEEEE',
-  gold: '#A67C38',
-  goldBg: '#F8F2E7',
+  bg: '#F6F7FB',
+  surface: '#FFFFFF',
+  ink: '#111936',
+  indigo: '#4F5BD5',
+  indigoSoft: '#EDEFFD',
+  text: '#3A4160',
+  muted: '#7A839C',
+  border: '#E6E9F2',
+  red: '#C8414B',
+  redBg: '#FCEDEE',
 };
+
+const AVATAR_COLORS = ['#4F5BD5', '#7C5CE0', '#0E8FC9', '#1B9A6C', '#D9902A', '#D2457F'];
+
+function getGreeting() {
+  const hour = new Date().getHours();
+  if (hour < 12) return 'Good morning';
+  if (hour < 17) return 'Good afternoon';
+  return 'Good evening';
+}
+
+function parseSender(from: string) {
+  const raw = from || 'Unknown sender';
+  const match = raw.match(/^"?([^"<]*)"?\s*<?([^>]*)>?$/);
+  const name = (match?.[1] || '').trim() || (match?.[2] || raw).split('@')[0];
+  const initial = name.charAt(0).toUpperCase() || '?';
+  let hash = 0;
+  for (let i = 0; i < name.length; i++) hash = name.charCodeAt(i) + ((hash << 5) - hash);
+  const color = AVATAR_COLORS[Math.abs(hash) % AVATAR_COLORS.length];
+  return { name, initial, color };
+}
 
 export default function DashboardScreen() {
   const router = useRouter();
   const { width } = useWindowDimensions();
-  const isDesktop = width >= 850;
+  const isDesktop = width >= 900;
 
   const [email, setEmail] = useState('');
-  const [databaseStatus, setDatabaseStatus] = useState('Checking...');
 
   const [gmailAddress, setGmailAddress] = useState('');
   const [gmailLoading, setGmailLoading] = useState(false);
@@ -82,31 +95,20 @@ export default function DashboardScreen() {
 
       setEmail(session.user.email ?? '');
 
-      const { error: databaseError } = await supabase
+      const { data: account, error: accountError } = await supabase
         .from('mail_accounts')
-        .select('id')
-        .limit(1);
-
-      setDatabaseStatus(
-        databaseError ? 'Connection failed' : 'Connected'
-      );
-
-      const { data: account, error: accountError } =
-        await supabase
-          .from('mail_accounts')
-          .select('gmail_address')
-          .eq('user_id', session.user.id)
-          .eq('sync_status', 'connected')
-          .order('created_at', { ascending: false })
-          .limit(1)
-          .maybeSingle();
+        .select('gmail_address')
+        .eq('user_id', session.user.id)
+        .eq('sync_status', 'connected')
+        .order('created_at', { ascending: false })
+        .limit(1)
+        .maybeSingle();
 
       if (!accountError && account?.gmail_address) {
         setGmailAddress(account.gmail_address);
       }
     } catch (error) {
       console.error('Dashboard initialization error:', error);
-      setDatabaseStatus('Connection failed');
     }
   }
 
@@ -140,9 +142,7 @@ export default function DashboardScreen() {
 
         setGmailMessage('Gmail connected successfully.');
       } else {
-        setGmailMessage(
-          'Gmail connection was cancelled or not completed.'
-        );
+        setGmailMessage('Gmail connection was cancelled or not completed.');
       }
     } catch (error) {
       console.error('Gmail connection error:', error);
@@ -173,9 +173,7 @@ export default function DashboardScreen() {
       console.error('Email fetching error:', error);
 
       setSyncMessage(
-        error instanceof Error
-          ? error.message
-          : 'Failed to fetch Gmail messages.'
+        error instanceof Error ? error.message : 'Failed to fetch Gmail messages.'
       );
     } finally {
       setSyncLoading(false);
@@ -192,61 +190,243 @@ export default function DashboardScreen() {
   }
 
   const unreadCount = emails.filter((item) => item.unread).length;
+  const readCount = emails.length - unreadCount;
+
+  const firstName = email ? email.split('@')[0].split(/[._-]/)[0] : '';
+  const displayName = firstName
+    ? firstName.charAt(0).toUpperCase() + firstName.slice(1)
+    : 'there';
+
+  const navItems: { icon: string; label: string; active?: boolean; onPress?: () => void }[] = [
+    { icon: '▦', label: 'Overview', active: true },
+    { icon: '✉', label: 'Smart Inbox', onPress: () => router.push('/inbox') },
+    { icon: '▤', label: 'Events' },
+    { icon: '▣', label: 'Calendar' },
+    { icon: '⚙', label: 'Settings' },
+  ];
+
+  const sidebar = (
+    <View style={styles.sidebar}>
+      <View style={styles.sidebarBrand}>
+        <View style={styles.brandIcon}>
+          <Text style={styles.brandIconText}>S</Text>
+        </View>
+        <Text style={styles.sidebarBrandText}>Smart Mail</Text>
+      </View>
+
+      <Text style={styles.sidebarLabel}>WORKSPACE</Text>
+
+      {navItems.map((item) => (
+        <Pressable
+          key={item.label}
+          onPress={item.onPress}
+          disabled={!item.onPress}
+          style={[styles.navItem, item.active && styles.navItemActive]}
+        >
+          <Text style={[styles.navIcon, item.active && styles.navIconActive]}>
+            {item.icon}
+          </Text>
+          <Text style={[styles.navText, item.active && styles.navTextActive]}>
+            {item.label}
+          </Text>
+        </Pressable>
+      ))}
+
+      <View style={styles.sidebarBottom}>
+        <View style={styles.sidebarAccount}>
+          <View style={styles.avatar}>
+            <Text style={styles.avatarText}>
+              {email ? email.charAt(0).toUpperCase() : 'U'}
+            </Text>
+          </View>
+          <View style={{ flex: 1 }}>
+            <Text style={styles.accountName} numberOfLines={1}>
+              {email}
+            </Text>
+            <Text style={styles.accountRole}>Personal workspace</Text>
+          </View>
+        </View>
+
+        <Pressable onPress={handleLogout} style={styles.sidebarLogout}>
+          <Text style={styles.sidebarLogoutText}>Sign out</Text>
+        </Pressable>
+      </View>
+    </View>
+  );
+
+  const stats = [
+    { label: 'FETCHED EMAILS', value: emails.length, caption: 'Messages loaded' },
+    { label: 'UNREAD', value: unreadCount, caption: 'Awaiting your attention' },
+    { label: 'READ', value: readCount, caption: 'Already handled' },
+  ];
+
+  const emailsPanel = (
+    <View style={styles.panel}>
+      <View style={styles.panelHeader}>
+        <View style={{ flex: 1 }}>
+          <Text style={styles.panelTitle}>Recent emails</Text>
+          <Text style={styles.panelDescription}>
+            {emails.length > 0
+              ? `${emails.length} messages · ${unreadCount} unread`
+              : 'Recently fetched Gmail messages'}
+          </Text>
+        </View>
+
+        <Pressable
+          style={({ pressed }) => [
+            styles.syncButton,
+            (syncLoading || !gmailAddress) && styles.disabledButton,
+            pressed && styles.pressed,
+          ]}
+          onPress={handleSyncGmail}
+          disabled={syncLoading || !gmailAddress}
+        >
+          {syncLoading ? (
+            <ActivityIndicator color="#FFFFFF" size="small" />
+          ) : (
+            <Text style={styles.syncButtonText}>Sync emails</Text>
+          )}
+        </Pressable>
+      </View>
+
+      {!!syncMessage && (
+        <View style={styles.feedbackBox}>
+          <Text style={styles.feedbackText}>{syncMessage}</Text>
+        </View>
+      )}
+
+      {emails.length === 0 && (
+        <View style={styles.emptyState}>
+          <Text style={styles.emptyIcon}>✉</Text>
+          <Text style={styles.emptyTitle}>No messages loaded</Text>
+          <Text style={styles.emptyDescription}>
+            {gmailAddress
+              ? 'Select "Sync emails" to fetch your Gmail messages.'
+              : 'Connect your Gmail account to get started.'}
+          </Text>
+        </View>
+      )}
+
+      {emails.map((item) => {
+        const sender = parseSender(item.from);
+        return (
+          <View key={item.id} style={styles.emailItem}>
+            <View style={[styles.emailAvatar, { backgroundColor: sender.color }]}>
+              <Text style={styles.emailAvatarText}>{sender.initial}</Text>
+            </View>
+
+            <View style={{ flex: 1 }}>
+              <View style={styles.emailTopRow}>
+                <Text
+                  style={[styles.emailSender, item.unread && styles.unreadText]}
+                  numberOfLines={1}
+                >
+                  {sender.name}
+                </Text>
+                <View style={styles.emailDateContainer}>
+                  <Text style={styles.emailDate} numberOfLines={1}>
+                    {item.date}
+                  </Text>
+                  {item.unread && <View style={styles.unreadDot} />}
+                </View>
+              </View>
+
+              <Text
+                style={[styles.emailSubject, item.unread && styles.unreadText]}
+                numberOfLines={1}
+              >
+                {item.subject || '(No subject)'}
+              </Text>
+              <Text style={styles.emailSnippet} numberOfLines={2}>
+                {item.snippet}
+              </Text>
+            </View>
+          </View>
+        );
+      })}
+    </View>
+  );
+
+  const gmailPanel = (
+    <View style={styles.panel}>
+      <View style={styles.panelHeader}>
+        <View style={styles.gmailIcon}>
+          <Text style={styles.gmailIconText}>G</Text>
+        </View>
+        <View style={{ flex: 1 }}>
+          <Text style={styles.panelTitle}>Google Gmail</Text>
+          <Text style={styles.panelDescription}>
+            {gmailAddress || 'Connect your mailbox to access your messages.'}
+          </Text>
+        </View>
+      </View>
+
+      <Pressable
+        style={({ pressed }) => [
+          styles.primaryButton,
+          gmailLoading && styles.disabledButton,
+          pressed && styles.pressed,
+        ]}
+        onPress={handleConnectGmail}
+        disabled={gmailLoading}
+      >
+        {gmailLoading ? (
+          <ActivityIndicator color="#FFFFFF" />
+        ) : (
+          <Text style={styles.primaryButtonText}>
+            {gmailAddress ? 'Reconnect Gmail' : 'Connect Gmail'}
+          </Text>
+        )}
+      </Pressable>
+
+      {!!gmailMessage && (
+        <View style={styles.feedbackBox}>
+          <Text style={styles.feedbackText}>{gmailMessage}</Text>
+        </View>
+      )}
+
+      <Pressable
+        style={({ pressed }) => [styles.secondaryButton, pressed && styles.pressed]}
+        onPress={() => router.push('/inbox')}
+      >
+        <Text style={styles.secondaryButtonText}>Open Smart Inbox</Text>
+      </Pressable>
+    </View>
+  );
+
+  const upcoming = [
+    { icon: '✉', title: 'Smart Inbox', desc: 'Organize important emails.' },
+    { icon: '▤', title: 'Events', desc: 'Track meetings and deadlines.' },
+    { icon: '▣', title: 'Calendar', desc: 'Manage important dates.' },
+  ];
+
+  const featurePanel = (
+    <View style={styles.panel}>
+      <Text style={[styles.panelTitle, { marginBottom: 6 }]}>Coming soon</Text>
+      {upcoming.map((item, index) => (
+        <View
+          key={item.title}
+          style={[
+            styles.featureRow,
+            index === upcoming.length - 1 && { borderBottomWidth: 0 },
+          ]}
+        >
+          <View style={styles.featureIconWrap}>
+            <Text style={styles.featureIcon}>{item.icon}</Text>
+          </View>
+          <View style={{ flex: 1 }}>
+            <Text style={styles.featureTitle}>{item.title}</Text>
+            <Text style={styles.featureDescription}>{item.desc}</Text>
+          </View>
+        </View>
+      ))}
+    </View>
+  );
 
   return (
     <SafeAreaView style={styles.safeArea}>
       <View style={styles.app}>
-        {/* Desktop sidebar */}
-        {isDesktop && (
-          <View style={styles.sidebar}>
-            <View style={styles.sidebarBrand}>
-              <View style={styles.brandIcon}>
-                <Text style={styles.brandIconText}>S</Text>
-              </View>
-              <Text style={styles.sidebarBrandText}>Smart Mail</Text>
-            </View>
-
-            <Text style={styles.sidebarLabel}>WORKSPACE</Text>
-
-            <View style={styles.activeNav}>
-              <Text style={styles.activeNavText}>▦   Overview</Text>
-            </View>
-
-            <View style={styles.navItem}>
-              <Text style={styles.navText}>✉   Smart Inbox</Text>
-            </View>
-
-            <View style={styles.navItem}>
-              <Text style={styles.navText}>▤   Events</Text>
-            </View>
-
-            <View style={styles.navItem}>
-              <Text style={styles.navText}>▣   Calendar</Text>
-            </View>
-
-            <View style={styles.navItem}>
-              <Text style={styles.navText}>⚙   Settings</Text>
-            </View>
-
-            <View style={styles.sidebarBottom}>
-              <View style={styles.sidebarAccount}>
-                <Text style={styles.avatar}>
-                  {email ? email.charAt(0).toUpperCase() : 'U'}
-                </Text>
-                <View style={styles.sidebarAccountInfo}>
-                  <Text style={styles.accountName} numberOfLines={1}>
-                    {email}
-                  </Text>
-                  <Text style={styles.accountRole}>Personal workspace</Text>
-                </View>
-              </View>
-
-              <Pressable onPress={handleLogout} style={styles.sidebarLogout}>
-                <Text style={styles.sidebarLogoutText}>Sign out</Text>
-              </Pressable>
-            </View>
-          </View>
-        )}
+        {isDesktop && sidebar}
 
         <ScrollView
           style={styles.mainScroll}
@@ -255,13 +435,13 @@ export default function DashboardScreen() {
         >
           {/* Header */}
           <View style={styles.topHeader}>
-            <View>
-              {!isDesktop && (
-                <Text style={styles.mobileBrand}>SMART MAIL</Text>
-              )}
-              <Text style={styles.pageTitle}>Overview</Text>
+            <View style={{ flex: 1 }}>
+              {!isDesktop && <Text style={styles.mobileBrand}>SMART MAIL</Text>}
+              <Text style={styles.pageTitle}>
+                {getGreeting()}, {displayName}
+              </Text>
               <Text style={styles.pageSubtitle}>
-                Welcome back. Here's your email workspace.
+                Here's an overview of your email workspace.
               </Text>
             </View>
 
@@ -272,266 +452,27 @@ export default function DashboardScreen() {
             )}
           </View>
 
-          {/* Welcome banner */}
-          <View style={styles.welcomeBanner}>
-            <View style={styles.welcomeContent}>
-              <Text style={styles.welcomeEyebrow}>YOUR WORKSPACE</Text>
-              <Text style={styles.welcomeTitle}>
-                Stay organized. Stay ahead.
-              </Text>
-              <Text style={styles.welcomeDescription}>
-                Manage your emails and keep track of important updates
-                in one place.
-              </Text>
-              <Text style={styles.welcomeEmail}>{email}</Text>
-            </View>
-            <View style={styles.bannerDecoration}>
-              <Text style={styles.bannerLetter}>S</Text>
-            </View>
-          </View>
-
-          {/* Overview cards */}
-          <Text style={styles.sectionTitle}>Workspace overview</Text>
-
+          {/* Stats */}
           <View style={styles.statsGrid}>
-            <View style={styles.statCard}>
-              <Text style={styles.statLabel}>FETCHED EMAILS</Text>
-              <Text style={styles.statNumber}>{emails.length}</Text>
-              <Text style={styles.statCaption}>Messages loaded</Text>
-            </View>
-
-            <View style={styles.statCard}>
-              <Text style={styles.statLabel}>UNREAD EMAILS</Text>
-              <Text style={styles.statNumber}>{unreadCount}</Text>
-              <Text style={styles.statCaption}>Awaiting your attention</Text>
-            </View>
-
-            <View style={styles.statCard}>
-              <Text style={styles.statLabel}>GMAIL STATUS</Text>
-              <Text
-                style={[
-                  styles.statStatus,
-                  { color: gmailAddress ? COLORS.green : COLORS.gold },
-                ]}
-              >
-                {gmailAddress ? 'Connected' : 'Not connected'}
-              </Text>
-              <Text style={styles.statCaption}>Google account</Text>
-            </View>
-
-            <View style={styles.statCard}>
-              <Text style={styles.statLabel}>DATABASE</Text>
-              <Text
-                style={[
-                  styles.statStatus,
-                  {
-                    color:
-                      databaseStatus === 'Connected'
-                        ? COLORS.green
-                        : COLORS.red,
-                  },
-                ]}
-              >
-                {databaseStatus}
-              </Text>
-              <Text style={styles.statCaption}>Supabase service</Text>
-            </View>
-          </View>
-
-          {/* Gmail connection */}
-          <View style={styles.sectionHeader}>
-            <Text style={styles.sectionTitle}>Gmail integration</Text>
-            <View
-              style={[
-                styles.statusBadge,
-                gmailAddress ? styles.connectedBadge : styles.pendingBadge,
-              ]}
-            >
-              <Text
-                style={[
-                  styles.statusBadgeText,
-                  { color: gmailAddress ? COLORS.green : COLORS.gold },
-                ]}
-              >
-                {gmailAddress ? 'CONNECTED' : 'ACTION REQUIRED'}
-              </Text>
-            </View>
-          </View>
-
-          <View style={styles.panel}>
-            <View style={styles.gmailHeader}>
-              <View style={styles.gmailIcon}>
-                <Text style={styles.gmailIconText}>G</Text>
-              </View>
-              <View style={styles.gmailInfo}>
-                <Text style={styles.panelTitle}>Google Gmail</Text>
-                <Text style={styles.panelDescription}>
-                  Connect your mailbox to access your messages.
-                </Text>
-              </View>
-            </View>
-
-            {gmailAddress ? (
-              <View style={styles.connectedAccount}>
-                <View style={styles.connectedDot} />
-                <View style={{ flex: 1 }}>
-                  <Text style={styles.connectedLabel}>CONNECTED ACCOUNT</Text>
-                  <Text style={styles.connectedEmail}>{gmailAddress}</Text>
-                </View>
-              </View>
-            ) : (
-              <Text style={styles.helperText}>
-                No Gmail account is currently connected.
-              </Text>
-            )}
-
-            <Pressable
-              style={({ pressed }) => [
-                styles.primaryButton,
-                pressed && styles.buttonPressed,
-                gmailLoading && styles.disabledButton,
-              ]}
-              onPress={handleConnectGmail}
-              disabled={gmailLoading}
-            >
-              {gmailLoading ? (
-                <ActivityIndicator color="#FFFFFF" />
-              ) : (
-                <Text style={styles.primaryButtonText}>
-                  {gmailAddress ? 'Reconnect Gmail' : 'Connect Gmail'}
-                </Text>
-              )}
-            </Pressable>
-
-            {!!gmailMessage && (
-              <Text style={styles.feedbackText}>{gmailMessage}</Text>
-            )}
-
-            <Pressable
-              style={styles.connectButton}
-              onPress={() => router.push('/inbox')}
-            >
-              <Text style={styles.connectButtonText}>
-                Open Smart Inbox
-              </Text>
-            </Pressable>
-          </View>
-
-          {/* Recent emails */}
-          <View style={styles.sectionHeader}>
-            <Text style={styles.sectionTitle}>Recent emails</Text>
-            <Text style={styles.emailCount}>
-              {emails.length} messages
-            </Text>
-          </View>
-
-          <View style={styles.panel}>
-            <View style={styles.inboxToolbar}>
-              <View>
-                <Text style={styles.panelTitle}>Your inbox</Text>
-                <Text style={styles.panelDescription}>
-                  Recently fetched Gmail messages.
-                </Text>
-              </View>
-
-              <Pressable
-                style={[
-                  styles.syncButton,
-                  (syncLoading || !gmailAddress) && styles.disabledButton,
-                ]}
-                onPress={handleSyncGmail}
-                disabled={syncLoading || !gmailAddress}
-              >
-                {syncLoading ? (
-                  <ActivityIndicator color="#FFFFFF" size="small" />
-                ) : (
-                  <Text style={styles.syncButtonText}>Sync emails</Text>
-                )}
-              </Pressable>
-            </View>
-
-            {!!syncMessage && (
-              <Text style={styles.feedbackText}>{syncMessage}</Text>
-            )}
-
-            {emails.length === 0 && !syncLoading ? (
-              <View style={styles.emptyState}>
-                <Text style={styles.emptyIcon}>✉</Text>
-                <Text style={styles.emptyTitle}>No messages loaded</Text>
-                <Text style={styles.emptyDescription}>
-                  {gmailAddress
-                    ? 'Select Sync emails to fetch your Gmail messages.'
-                    : 'Connect your Gmail account to get started.'}
-                </Text>
-              </View>
-            ) : null}
-
-            {emails.map((item) => (
-              <View key={item.id} style={styles.emailItem}>
-                <View style={styles.emailTopRow}>
-                  <View style={styles.emailSubjectContainer}>
-                    <Text
-                      style={[
-                        styles.emailSubject,
-                        item.unread && styles.unreadSubject,
-                      ]}
-                      numberOfLines={2}
-                    >
-                      {item.subject || '(No subject)'}
-                    </Text>
-                    <Text style={styles.emailSender} numberOfLines={1}>
-                      {item.from || 'Unknown sender'}
-                    </Text>
-                  </View>
-
-                  <View style={styles.emailDateContainer}>
-                    <Text style={styles.emailDate} numberOfLines={1}>
-                      {item.date}
-                    </Text>
-                    {item.unread && <View style={styles.unreadDot} />}
-                  </View>
-                </View>
-
-                <Text style={styles.emailSnippet} numberOfLines={2}>
-                  {item.snippet}
-                </Text>
+            {stats.map((stat) => (
+              <View key={stat.label} style={styles.statCard}>
+                <Text style={styles.statLabel}>{stat.label}</Text>
+                <Text style={styles.statNumber}>{stat.value}</Text>
+                <Text style={styles.statCaption}>{stat.caption}</Text>
               </View>
             ))}
           </View>
 
-          {/* Upcoming features */}
-          <Text style={styles.sectionTitle}>Smart Mail workspace</Text>
-
-          <View style={styles.featureGrid}>
-            <View style={styles.featureCard}>
-              <Text style={styles.featureIcon}>✉</Text>
-              <Text style={styles.featureTitle}>Smart Inbox</Text>
-              <Text style={styles.featureDescription}>
-                Organize important emails.
-              </Text>
-              <Text style={styles.comingSoon}>COMING SOON</Text>
-            </View>
-
-            <View style={styles.featureCard}>
-              <Text style={styles.featureIcon}>▤</Text>
-              <Text style={styles.featureTitle}>Events</Text>
-              <Text style={styles.featureDescription}>
-                Track meetings and deadlines.
-              </Text>
-              <Text style={styles.comingSoon}>COMING SOON</Text>
-            </View>
-
-            <View style={styles.featureCard}>
-              <Text style={styles.featureIcon}>▣</Text>
-              <Text style={styles.featureTitle}>Calendar</Text>
-              <Text style={styles.featureDescription}>
-                Manage important dates.
-              </Text>
-              <Text style={styles.comingSoon}>COMING SOON</Text>
+          {/* Main columns */}
+          <View style={[styles.columns, isDesktop && styles.columnsDesktop]}>
+            <View style={isDesktop ? styles.colMain : undefined}>{emailsPanel}</View>
+            <View style={isDesktop ? styles.colSide : undefined}>
+              {gmailPanel}
+              {featurePanel}
             </View>
           </View>
 
-          {/* Mobile account section */}
+          {/* Mobile account */}
           {!isDesktop && (
             <View style={styles.mobileAccount}>
               <Text style={styles.accountHeading}>ACCOUNT</Text>
@@ -542,9 +483,7 @@ export default function DashboardScreen() {
             </View>
           )}
 
-          <Text style={styles.footer}>
-            SMART MAIL  •  YOUR EMAIL, ORGANIZED.
-          </Text>
+          <Text style={styles.footer}>SMART MAIL  •  YOUR EMAIL, ORGANIZED.</Text>
         </ScrollView>
       </View>
     </SafeAreaView>
@@ -554,655 +493,488 @@ export default function DashboardScreen() {
 const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
-    backgroundColor: COLORS.background,
+    backgroundColor: COLORS.bg,
   },
-
   app: {
     flex: 1,
     flexDirection: 'row',
-    backgroundColor: COLORS.background,
+    backgroundColor: COLORS.bg,
   },
 
+  /* Sidebar */
   sidebar: {
-    width: 245,
-    backgroundColor: COLORS.navy,
-    paddingHorizontal: 20,
-    paddingTop: 32,
+    width: 240,
+    backgroundColor: COLORS.ink,
+    paddingHorizontal: 16,
+    paddingTop: 28,
     paddingBottom: 20,
   },
-
   sidebarBrand: {
     flexDirection: 'row',
     alignItems: 'center',
-    marginBottom: 50,
+    marginBottom: 36,
+    paddingHorizontal: 4,
   },
-
   brandIcon: {
-    width: 37,
-    height: 37,
-    borderRadius: 9,
-    backgroundColor: '#FFFFFF',
+    width: 36,
+    height: 36,
+    borderRadius: 10,
+    backgroundColor: COLORS.indigo,
     justifyContent: 'center',
     alignItems: 'center',
     marginRight: 11,
   },
-
   brandIconText: {
-    color: COLORS.navy,
-    fontSize: 22,
-    fontWeight: '800',
-  },
-
-  sidebarBrandText: {
     color: '#FFFFFF',
     fontSize: 19,
+    fontWeight: '800',
+  },
+  sidebarBrandText: {
+    color: '#FFFFFF',
+    fontSize: 17,
     fontWeight: '700',
   },
-
   sidebarLabel: {
-    color: '#9BAEC5',
+    color: '#6F78A5',
     fontSize: 10,
     fontWeight: '800',
     letterSpacing: 1.5,
-    marginBottom: 15,
+    marginBottom: 12,
+    paddingHorizontal: 8,
   },
-
-  activeNav: {
-    backgroundColor: '#304766',
-    borderRadius: 7,
-    paddingVertical: 13,
-    paddingHorizontal: 12,
-    marginBottom: 8,
-  },
-
-  activeNavText: {
-    color: '#FFFFFF',
-    fontSize: 13,
-    fontWeight: '700',
-  },
-
   navItem: {
-    paddingVertical: 14,
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingVertical: 12,
     paddingHorizontal: 12,
+    borderRadius: 8,
+    marginBottom: 4,
   },
-
+  navItemActive: {
+    backgroundColor: 'rgba(255,255,255,0.1)',
+  },
+  navIcon: {
+    width: 26,
+    color: '#8790BF',
+    fontSize: 15,
+  },
+  navIconActive: {
+    color: '#FFFFFF',
+  },
   navText: {
-    color: '#CFD8E5',
+    color: '#B3BAE0',
     fontSize: 13,
+    fontWeight: '600',
   },
-
+  navTextActive: {
+    color: '#FFFFFF',
+  },
   sidebarBottom: {
     marginTop: 'auto',
     borderTopWidth: 1,
-    borderTopColor: '#3B506D',
-    paddingTop: 20,
+    borderTopColor: 'rgba(255,255,255,0.08)',
+    paddingTop: 18,
   },
-
   sidebarAccount: {
     flexDirection: 'row',
     alignItems: 'center',
   },
-
   avatar: {
     width: 34,
     height: 34,
     borderRadius: 17,
-    overflow: 'hidden',
-    backgroundColor: '#55779B',
-    color: '#FFFFFF',
-    textAlign: 'center',
-    textAlignVertical: 'center',
-    paddingTop: 7,
-    fontWeight: '700',
+    backgroundColor: COLORS.indigo,
+    alignItems: 'center',
+    justifyContent: 'center',
     marginRight: 10,
   },
-
-  sidebarAccountInfo: {
-    flex: 1,
+  avatarText: {
+    color: '#FFFFFF',
+    fontWeight: '800',
+    fontSize: 14,
   },
-
   accountName: {
     color: '#FFFFFF',
-    fontSize: 11,
-    fontWeight: '600',
-  },
-
-  accountRole: {
-    color: '#AAB8C9',
-    fontSize: 10,
-    marginTop: 3,
-  },
-
-  sidebarLogout: {
-    marginTop: 17,
-    paddingVertical: 10,
-  },
-
-  sidebarLogoutText: {
-    color: '#E6BBC0',
     fontSize: 12,
     fontWeight: '600',
   },
+  accountRole: {
+    color: '#8089B5',
+    fontSize: 10,
+    marginTop: 3,
+  },
+  sidebarLogout: {
+    marginTop: 14,
+    paddingVertical: 10,
+    borderRadius: 8,
+    backgroundColor: 'rgba(255,255,255,0.06)',
+  },
+  sidebarLogoutText: {
+    color: '#F2B8BE',
+    fontSize: 12,
+    fontWeight: '700',
+    textAlign: 'center',
+  },
 
+  /* Main */
   mainScroll: {
     flex: 1,
   },
-
   mainContent: {
     width: '100%',
-    maxWidth: 1250,
+    maxWidth: 1200,
     alignSelf: 'center',
-    paddingHorizontal: 28,
-    paddingTop: 32,
+    paddingHorizontal: 24,
+    paddingTop: 30,
     paddingBottom: 45,
   },
-
   topHeader: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    marginBottom: 25,
+    marginBottom: 24,
   },
-
   mobileBrand: {
-    color: COLORS.blue,
+    color: COLORS.indigo,
     fontSize: 10,
     fontWeight: '800',
     letterSpacing: 2,
-    marginBottom: 7,
+    marginBottom: 6,
   },
-
   pageTitle: {
-    color: COLORS.navy,
-    fontSize: 27,
+    color: COLORS.ink,
+    fontSize: 26,
     fontWeight: '800',
+    letterSpacing: -0.4,
   },
-
   pageSubtitle: {
     color: COLORS.muted,
     fontSize: 13,
-    marginTop: 6,
+    marginTop: 5,
   },
-
   mobileSignOut: {
     borderWidth: 1,
     borderColor: COLORS.border,
-    backgroundColor: COLORS.white,
+    backgroundColor: COLORS.surface,
     paddingVertical: 9,
-    paddingHorizontal: 13,
-    borderRadius: 6,
+    paddingHorizontal: 14,
+    borderRadius: 8,
   },
-
   mobileSignOutText: {
-    color: COLORS.navy,
+    color: COLORS.ink,
     fontSize: 12,
     fontWeight: '700',
   },
 
-  welcomeBanner: {
-    backgroundColor: COLORS.navy,
-    borderRadius: 10,
-    padding: 25,
-    flexDirection: 'row',
-    alignItems: 'center',
-    overflow: 'hidden',
-    marginBottom: 30,
-  },
-
-  welcomeContent: {
-    flex: 1,
-    zIndex: 1,
-  },
-
-  welcomeEyebrow: {
-    color: '#AFC2D8',
-    fontSize: 10,
-    fontWeight: '800',
-    letterSpacing: 1.7,
-    marginBottom: 10,
-  },
-
-  welcomeTitle: {
-    color: '#FFFFFF',
-    fontSize: 22,
-    fontWeight: '800',
-  },
-
-  welcomeDescription: {
-    color: '#D2DCE8',
-    fontSize: 12,
-    lineHeight: 19,
-    marginTop: 9,
-    maxWidth: 450,
-  },
-
-  welcomeEmail: {
-    color: '#FFFFFF',
-    fontSize: 12,
-    fontWeight: '600',
-    marginTop: 15,
-  },
-
-  bannerDecoration: {
-    width: 95,
-    height: 95,
-    borderRadius: 48,
-    backgroundColor: '#2B4161',
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginLeft: 10,
-  },
-
-  bannerLetter: {
-    color: '#9EB3CC',
-    fontSize: 53,
-    fontWeight: '800',
-  },
-
-  sectionTitle: {
-    color: COLORS.navy,
-    fontSize: 17,
-    fontWeight: '800',
-    marginBottom: 15,
-  },
-
+  /* Stats */
   statsGrid: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    gap: 12,
-    marginBottom: 30,
+    gap: 14,
+    marginBottom: 22,
   },
-
   statCard: {
     flexGrow: 1,
-    flexBasis: 145,
-    backgroundColor: COLORS.white,
+    flexBasis: 180,
+    backgroundColor: COLORS.surface,
     borderWidth: 1,
     borderColor: COLORS.border,
-    borderRadius: 8,
-    padding: 17,
-    minHeight: 115,
+    borderRadius: 12,
+    padding: 18,
   },
-
   statLabel: {
     color: COLORS.muted,
-    fontSize: 9,
+    fontSize: 10,
     fontWeight: '800',
     letterSpacing: 1,
   },
-
   statNumber: {
-    color: COLORS.navy,
-    fontSize: 27,
+    color: COLORS.ink,
+    fontSize: 32,
     fontWeight: '800',
-    marginTop: 12,
+    letterSpacing: -1,
+    marginTop: 10,
   },
-
-  statStatus: {
-    fontSize: 17,
-    fontWeight: '800',
-    marginTop: 16,
-  },
-
   statCaption: {
     color: COLORS.muted,
     fontSize: 11,
-    marginTop: 5,
+    marginTop: 4,
   },
 
-  sectionHeader: {
+  /* Columns */
+  columns: {
+    gap: 18,
+  },
+  columnsDesktop: {
     flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    marginBottom: 13,
-    marginTop: 5,
+    alignItems: 'flex-start',
+  },
+  colMain: {
+    flex: 1.7,
+  },
+  colSide: {
+    flex: 1,
+    minWidth: 300,
   },
 
-  statusBadge: {
-    paddingVertical: 6,
-    paddingHorizontal: 9,
-    borderRadius: 4,
-  },
-
-  connectedBadge: {
-    backgroundColor: COLORS.greenBg,
-  },
-
-  pendingBadge: {
-    backgroundColor: COLORS.goldBg,
-  },
-
-  statusBadgeText: {
-    fontSize: 9,
-    fontWeight: '800',
-    letterSpacing: 0.6,
-  },
-
+  /* Panels */
   panel: {
-    backgroundColor: COLORS.white,
+    backgroundColor: COLORS.surface,
     borderWidth: 1,
     borderColor: COLORS.border,
-    borderRadius: 8,
+    borderRadius: 12,
     padding: 20,
-    marginBottom: 28,
-  },
-
-  gmailHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
     marginBottom: 18,
   },
-
-  gmailIcon: {
-    width: 43,
-    height: 43,
-    borderRadius: 8,
-    backgroundColor: '#F2F4F7',
+  panelHeader: {
+    flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
-    marginRight: 13,
+    gap: 12,
+    marginBottom: 14,
   },
-
-  gmailIconText: {
-    color: '#B34C42',
-    fontSize: 24,
-    fontWeight: '800',
-  },
-
-  gmailInfo: {
-    flex: 1,
-  },
-
   panelTitle: {
-    color: COLORS.navy,
-    fontSize: 14,
+    color: COLORS.ink,
+    fontSize: 15,
     fontWeight: '800',
   },
-
   panelDescription: {
     color: COLORS.muted,
     fontSize: 11,
     lineHeight: 17,
-    marginTop: 4,
+    marginTop: 3,
   },
 
-  connectedAccount: {
-    backgroundColor: '#F7F9FB',
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    borderRadius: 6,
-    padding: 13,
-    flexDirection: 'row',
+  /* Gmail */
+  gmailIcon: {
+    width: 40,
+    height: 40,
+    borderRadius: 10,
+    backgroundColor: '#FBEEEC',
     alignItems: 'center',
-    marginBottom: 13,
+    justifyContent: 'center',
   },
-
-  connectedDot: {
-    width: 8,
-    height: 8,
-    borderRadius: 4,
-    backgroundColor: COLORS.green,
-    marginRight: 11,
-  },
-
-  connectedLabel: {
-    color: COLORS.muted,
-    fontSize: 9,
+  gmailIconText: {
+    color: '#C9453A',
+    fontSize: 21,
     fontWeight: '800',
-    letterSpacing: 0.8,
   },
-
-  connectedEmail: {
-    color: COLORS.navy,
-    fontSize: 12,
-    fontWeight: '600',
-    marginTop: 4,
-  },
-
-  helperText: {
-    color: COLORS.muted,
-    fontSize: 12,
-    marginBottom: 10,
-  },
-
   primaryButton: {
-    backgroundColor: COLORS.navy,
+    backgroundColor: COLORS.indigo,
     paddingHorizontal: 18,
     paddingVertical: 13,
-    borderRadius: 6,
+    borderRadius: 8,
     alignItems: 'center',
     justifyContent: 'center',
     minHeight: 44,
   },
-
   primaryButtonText: {
     color: '#FFFFFF',
-    fontSize: 12,
+    fontSize: 13,
     fontWeight: '700',
   },
-
-  buttonPressed: {
-    opacity: 0.8,
-  },
-
-  connectButton: {
-    marginTop: 12,
-    backgroundColor: COLORS.blue,
+  secondaryButton: {
+    marginTop: 10,
+    backgroundColor: COLORS.indigoSoft,
     paddingHorizontal: 18,
     paddingVertical: 13,
-    borderRadius: 6,
+    borderRadius: 8,
     alignItems: 'center',
     justifyContent: 'center',
     minHeight: 44,
   },
+  secondaryButtonText: {
+    color: COLORS.indigo,
+    fontSize: 13,
+    fontWeight: '700',
+  },
+  pressed: {
+    opacity: 0.85,
+  },
+  disabledButton: {
+    opacity: 0.5,
+  },
+  feedbackBox: {
+    backgroundColor: COLORS.indigoSoft,
+    borderRadius: 8,
+    paddingVertical: 9,
+    paddingHorizontal: 12,
+    marginTop: 12,
+    marginBottom: 4,
+  },
+  feedbackText: {
+    color: COLORS.indigo,
+    fontSize: 11,
+    lineHeight: 17,
+    fontWeight: '600',
+  },
 
-  connectButtonText: {
+  /* Sync */
+  syncButton: {
+    backgroundColor: COLORS.indigo,
+    paddingVertical: 10,
+    paddingHorizontal: 16,
+    borderRadius: 8,
+    minWidth: 110,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  syncButtonText: {
     color: '#FFFFFF',
     fontSize: 12,
     fontWeight: '700',
   },
 
-  disabledButton: {
-    opacity: 0.55,
-  },
-
-  feedbackText: {
-    color: COLORS.blue,
-    fontSize: 11,
-    lineHeight: 17,
-    marginTop: 11,
-  },
-
-  inboxToolbar: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 10,
-    marginBottom: 10,
-  },
-
-  syncButton: {
-    backgroundColor: COLORS.blue,
-    paddingVertical: 11,
-    paddingHorizontal: 14,
-    borderRadius: 5,
-    minWidth: 100,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-
-  syncButtonText: {
-    color: '#FFFFFF',
-    fontSize: 11,
-    fontWeight: '700',
-  },
-
-  emailCount: {
-    color: COLORS.blue,
-    fontSize: 11,
-    fontWeight: '700',
-  },
-
+  /* Empty state */
   emptyState: {
     alignItems: 'center',
-    paddingVertical: 30,
+    paddingVertical: 34,
     paddingHorizontal: 15,
+    borderTopWidth: 1,
+    borderTopColor: COLORS.border,
   },
-
   emptyIcon: {
-    color: '#AAB7C7',
+    color: '#A9B2CC',
     fontSize: 32,
-    marginBottom: 12,
+    marginBottom: 10,
   },
-
   emptyTitle: {
-    color: COLORS.navy,
+    color: COLORS.ink,
     fontSize: 14,
     fontWeight: '700',
   },
-
   emptyDescription: {
     color: COLORS.muted,
-    fontSize: 11,
+    fontSize: 12,
     textAlign: 'center',
     lineHeight: 18,
-    marginTop: 7,
+    marginTop: 6,
+    maxWidth: 300,
   },
 
+  /* Emails */
   emailItem: {
+    flexDirection: 'row',
+    gap: 12,
     borderTopWidth: 1,
     borderTopColor: COLORS.border,
     paddingVertical: 15,
   },
-
+  emailAvatar: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  emailAvatarText: {
+    color: '#FFFFFF',
+    fontSize: 15,
+    fontWeight: '800',
+  },
   emailTopRow: {
     flexDirection: 'row',
-    alignItems: 'flex-start',
+    alignItems: 'center',
     justifyContent: 'space-between',
     gap: 10,
   },
-
-  emailSubjectContainer: {
-    flex: 1,
-  },
-
-  emailSubject: {
-    color: COLORS.text,
-    fontSize: 13,
-    fontWeight: '500',
-    lineHeight: 19,
-  },
-
-  unreadSubject: {
-    color: COLORS.navy,
-    fontWeight: '800',
-  },
-
   emailSender: {
-    color: COLORS.muted,
-    fontSize: 11,
-    marginTop: 5,
+    flex: 1,
+    color: COLORS.text,
+    fontSize: 12,
+    fontWeight: '600',
   },
-
   emailDateContainer: {
-    alignItems: 'flex-end',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 7,
   },
-
   emailDate: {
     color: COLORS.muted,
     fontSize: 10,
   },
-
   unreadDot: {
-    width: 7,
-    height: 7,
+    width: 8,
+    height: 8,
     borderRadius: 4,
-    backgroundColor: COLORS.blue,
-    marginTop: 8,
+    backgroundColor: COLORS.indigo,
   },
-
-  emailSnippet: {
-    color: '#718096',
-    fontSize: 11,
-    lineHeight: 17,
-    marginTop: 9,
+  emailSubject: {
+    color: COLORS.text,
+    fontSize: 13,
+    fontWeight: '600',
+    marginTop: 4,
   },
-
-  featureGrid: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 12,
-    marginBottom: 25,
-  },
-
-  featureCard: {
-    flexGrow: 1,
-    flexBasis: 170,
-    backgroundColor: COLORS.white,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    borderRadius: 8,
-    padding: 17,
-    minHeight: 145,
-  },
-
-  featureIcon: {
-    color: COLORS.blue,
-    fontSize: 22,
-    marginBottom: 12,
-  },
-
-  featureTitle: {
-    color: COLORS.navy,
-    fontSize: 14,
+  unreadText: {
+    color: COLORS.ink,
     fontWeight: '800',
   },
+  emailSnippet: {
+    color: COLORS.muted,
+    fontSize: 11,
+    lineHeight: 17,
+    marginTop: 4,
+  },
 
+  /* Features */
+  featureRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    paddingVertical: 12,
+    borderBottomWidth: 1,
+    borderBottomColor: COLORS.border,
+  },
+  featureIconWrap: {
+    width: 36,
+    height: 36,
+    borderRadius: 10,
+    backgroundColor: COLORS.indigoSoft,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  featureIcon: {
+    color: COLORS.indigo,
+    fontSize: 15,
+  },
+  featureTitle: {
+    color: COLORS.ink,
+    fontSize: 13,
+    fontWeight: '700',
+  },
   featureDescription: {
     color: COLORS.muted,
     fontSize: 11,
-    marginTop: 6,
-    lineHeight: 17,
+    marginTop: 3,
   },
 
-  comingSoon: {
-    color: COLORS.gold,
-    fontSize: 9,
-    fontWeight: '800',
-    letterSpacing: 0.7,
-    marginTop: 13,
-  },
-
+  /* Mobile account */
   mobileAccount: {
-    backgroundColor: COLORS.white,
+    backgroundColor: COLORS.surface,
     borderWidth: 1,
     borderColor: COLORS.border,
-    borderRadius: 8,
-    padding: 17,
+    borderRadius: 12,
+    padding: 18,
     marginBottom: 20,
   },
-
   accountHeading: {
     color: COLORS.muted,
     fontSize: 10,
     fontWeight: '800',
     letterSpacing: 1,
   },
-
   accountEmail: {
-    color: COLORS.navy,
-    fontSize: 12,
+    color: COLORS.ink,
+    fontSize: 13,
+    fontWeight: '600',
     marginTop: 10,
   },
-
   logoutButton: {
-    marginTop: 15,
+    marginTop: 14,
     padding: 12,
     backgroundColor: COLORS.redBg,
-    borderRadius: 5,
+    borderRadius: 8,
     alignItems: 'center',
   },
-
   logoutButtonText: {
     color: COLORS.red,
     fontSize: 12,
@@ -1210,7 +982,7 @@ const styles = StyleSheet.create({
   },
 
   footer: {
-    color: '#A3ADBA',
+    color: '#A3ABC4',
     fontSize: 9,
     fontWeight: '700',
     letterSpacing: 1.1,
