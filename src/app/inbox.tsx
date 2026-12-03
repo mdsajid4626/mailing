@@ -160,7 +160,7 @@ export default function InboxScreen() {
       case 'Meeting':
         return '#2563EB';
       case 'Important':
-        return '#DC6B35';
+        return '#dc6a35c7';
       case 'Promotion':
         return '#15966A';
       case 'Social':

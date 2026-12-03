@@ -140,7 +140,8 @@ export default function DashboardScreen() {
           }
         }
 
-        setGmailMessage('Gmail connected successfully.');
+        // Successful connection is reflected by the connected account address.
+        // Keep the dashboard free of a separate 'Gmail Connected' status message.
       } else {
         setGmailMessage('Gmail connection was cancelled or not completed.');
       }
