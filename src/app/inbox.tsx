@@ -160,13 +160,13 @@ export default function InboxScreen() {
       case 'Meeting':
         return '#2563EB';
       case 'Important':
-        return '#dc6a35c7';
+        return '#e68051c7';
       case 'Promotion':
         return '#15966A';
       case 'Social':
-        return '#8B5CF6';
+        return '#503198';
       default:
-        return '#64748B';
+        return '#203b62';
     }
   }
 
