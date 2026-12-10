@@ -1,4 +1,3 @@
-
 import {
   DarkTheme,
   DefaultTheme,
@@ -19,6 +18,7 @@ export default function RootLayout() {
         <Stack.Screen name="dashboard" />
         <Stack.Screen name="inbox" />
         <Stack.Screen name="explore" />
+        <Stack.Screen name="email/[id]" />
       </Stack>
     </ThemeProvider>
   );

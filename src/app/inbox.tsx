@@ -1,4 +1,5 @@
 
+import { useRouter } from 'expo-router';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
@@ -11,7 +12,6 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { useRouter } from 'expo-router';
 
 import { fetchGmailMessages } from '@/lib/gmail';
 
@@ -93,8 +93,7 @@ export default function InboxScreen() {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState('');
-  const [selectedEmail, setSelectedEmail] =
-    useState<string | null>(null);
+  
 
   const loadEmails = useCallback(async () => {
     setError('');
@@ -317,7 +316,7 @@ export default function InboxScreen() {
         ) : (
           filteredEmails.map((email) => {
             const category = getCategory(email);
-            const expanded = selectedEmail === email.id;
+            
 
             return (
               <Pressable
@@ -327,9 +326,10 @@ export default function InboxScreen() {
                   email.unread && styles.unreadCard,
                 ]}
                 onPress={() =>
-                  setSelectedEmail(
-                    expanded ? null : email.id,
-                  )
+                  router.push({
+                    pathname: '/email/[id]',
+                    params: { id: email.id },
+                  })
                 }
               >
                 <View style={styles.emailTop}>
@@ -365,7 +365,7 @@ export default function InboxScreen() {
 
                 <Text
                   style={styles.snippet}
-                  numberOfLines={expanded ? undefined : 2}
+                  numberOfLines={2}
                 >
                   {email.snippet}
                 </Text>
@@ -385,26 +385,11 @@ export default function InboxScreen() {
                   </View>
 
                   <Text style={styles.tapHint}>
-                    {expanded ? 'Show less' : 'View preview ›'}
+                    Open email ›
                   </Text>
                 </View>
 
-                {expanded && (
-                  <View style={styles.details}>
-                    <Text style={styles.detailText}>
-                      From: {email.from}
-                    </Text>
-                    <Text style={styles.detailText}>
-                      To: {email.to}
-                    </Text>
-                    <Text style={styles.detailText}>
-                      Date: {email.date}
-                    </Text>
-                    <Text style={styles.detailText}>
-                      Thread ID: {email.threadId}
-                    </Text>
-                  </View>
-                )}
+                
               </Pressable>
             );
           })

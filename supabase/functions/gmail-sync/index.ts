@@ -154,6 +154,46 @@ function parseMessageDate(date: string): string | null {
   return new Date(timestamp).toISOString();
 }
 
+interface GmailPart {
+  mimeType?: string;
+  filename?: string;
+  headers?: GmailHeader[];
+  body?: { data?: string; attachmentId?: string };
+  parts?: GmailPart[];
+}
+
+async function readBody(part: GmailPart, messageId: string, token: string): Promise<{plain: string; html: string}> {
+  const empty = { plain: '', html: '' };
+  if (part.filename || /attachment/i.test(getHeader(part.headers ?? [], 'Content-Disposition'))) return empty;
+  if (part.parts?.length) {
+    const children = await Promise.all(part.parts.map(child => readBody(child, messageId, token)));
+    return { plain: children.map(c => c.plain).filter(Boolean).join('\n\n'), html: children.map(c => c.html).filter(Boolean).join('\n\n') };
+  }
+  if (part.mimeType !== 'text/plain' && part.mimeType !== 'text/html') return empty;
+  let data = part.body?.data;
+  if (!data && part.body?.attachmentId) {
+    const response = await fetch(`https://gmail.googleapis.com/gmail/v1/users/me/messages/${encodeURIComponent(messageId)}/attachments/${encodeURIComponent(part.body.attachmentId)}`, { headers: { Authorization: `Bearer ${token}` } });
+    if (!response.ok) throw new Error('Unable to retrieve email body.');
+    data = (await response.json()).data;
+  }
+  if (!data) return empty;
+  const base64 = data.replace(/-/g, '+').replace(/_/g, '/');
+  const decoded = new TextDecoder().decode(base64ToBytes(base64.padEnd(Math.ceil(base64.length / 4) * 4, '=')));
+  return part.mimeType === 'text/plain' ? {plain: decoded, html: ''} : {plain: '', html: decoded};
+}
+
+function htmlToText(html: string): string {
+  const entities: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ' };
+  return html.replace(/<(script|style|head)\b[^>]*>[\s\S]*?<\/\1\s*>/gi, '')
+    .replace(/<br\b[^>]*>|<\/(p|div|li|tr|h[1-6])\s*>/gi, '\n')
+    .replace(/<[^>]*>/g, '')
+    .replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (match, entity: string) => {
+      if (entity[0] !== '#') return entities[entity.toLowerCase()] ?? match;
+      const n = entity[1]?.toLowerCase() === 'x' ? parseInt(entity.slice(2), 16) : Number(entity.slice(1));
+      return n >= 0 && n <= 0x10ffff ? String.fromCodePoint(n) : match;
+    }).trim();
+}
+
 Deno.serve(async (req: Request) => {
   if (req.method === 'OPTIONS') {
     return new Response('ok', { headers: corsHeaders });
@@ -277,9 +317,34 @@ Deno.serve(async (req: Request) => {
     const googleAccessToken =
       await getGoogleAccessToken(refreshToken);
 
+    // Fetch a single full message only when requested by the reader.
+    const requestBody = await req.json().catch(() => ({}));
+    if (requestBody?.messageId !== undefined) {
+      const messageId = requestBody.messageId;
+      if (typeof messageId !== 'string' || !/^[a-zA-Z0-9_-]{1,256}$/.test(messageId)) {
+        return jsonResponse({ error: 'Invalid message ID.' }, 400);
+      }
+      const response = await fetch(
+        `https://gmail.googleapis.com/gmail/v1/users/me/messages/${encodeURIComponent(messageId)}?format=full`,
+        { headers: { Authorization: `Bearer ${googleAccessToken}` } },
+      );
+      if (!response.ok) return jsonResponse({ error: 'Unable to open this email.' }, response.status === 404 ? 404 : 502);
+      const result = await response.json();
+      const headers: GmailHeader[] = result.payload?.headers ?? [];
+      const body = await readBody(result.payload ?? {}, messageId, googleAccessToken);
+      return jsonResponse({ success: true, message: {
+        id: result.id,
+        from: getHeader(headers, 'From'),
+        to: getHeader(headers, 'To'),
+        subject: getHeader(headers, 'Subject'),
+        date: getHeader(headers, 'Date'),
+        bodyText: body.plain.trim() || htmlToText(body.html),
+      }});
+    }
+
     // Fetch latest 20 Gmail message IDs.
     const listResponse = await fetch(
-      'https://gmail.googleapis.com/gmail/v1/users/me/messages?maxResults=20',
+      'https://gmail.googleapis.com/gmail/v1/users/me/messages?maxResults=50',
       {
         headers: {
           Authorization: `Bearer ${googleAccessToken}`,

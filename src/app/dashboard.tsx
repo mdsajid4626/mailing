@@ -311,7 +311,19 @@ export default function DashboardScreen() {
       {emails.map((item) => {
         const sender = parseSender(item.from);
         return (
-          <View key={item.id} style={styles.emailItem}>
+          <Pressable
+            key={item.id}
+            style={({ pressed }) => [
+              styles.emailItem,
+              pressed && styles.pressed,
+            ]}
+            onPress={() =>
+              router.push({
+                pathname: '/email/[id]',
+                params: { id: item.id },
+              })
+            }
+          >
             <View style={[styles.emailAvatar, { backgroundColor: sender.color }]}>
               <Text style={styles.emailAvatarText}>{sender.initial}</Text>
             </View>
@@ -342,7 +354,7 @@ export default function DashboardScreen() {
                 {item.snippet}
               </Text>
             </View>
-          </View>
+          </Pressable>
         );
       })}
     </View>
